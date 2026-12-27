@@ -1,114 +1,130 @@
-# OpenMT2 documentation
+# OpenMT2 website — redesigned documentation site
 
-Documentation site for [OpenMT2](https://github.com/open-mt2), built with
-[Docusaurus](https://docusaurus.io/).
+Documentation and project site for [OpenMT2](https://github.com/open-mt2),
+built with [Docusaurus](https://docusaurus.io/). The theme implements the
+"Doop" design (canvas `DiAGmBGcTc`, Page 1): charcoal mountain dusk, crimson
+lacquer accent, Source Serif 4 headings, Geist body text, JetBrains Mono code.
+
+This repository is a standalone redesign. It keeps the upstream content
+pipeline, routes, documentation instances, blog and Doxygen integration, and
+replaces the theme with shared layouts and components.
 
 ## Requirements
 
 - Node.js 20 or newer
 - npm
+- Doxygen (only for the C++ API reference build)
 
 ## Local development
 
 ```bash
-npm install
+npm install       # use `npm ci` for a clean install from the lockfile
 npm start
 ```
 
 The site starts at <http://localhost:3000/docs/> and reloads automatically when
-files change.
+files change. The dev server does not serve the post-build C++ API output.
 
-## Build
-
-```bash
-npm run build
-```
-
-The output is written to `build/`.
-
-## C++ API
-
-The client C++ reference is generated from the `client` repository and served
-at `/client/api/`. It is linked from the Client docs sidebar. It is generated
-into `build/` after the site build and is not committed.
+## Build and checks
 
 ```bash
-npm run build:site
+npm run build      # production build into build/; onBrokenLinks is "throw"
+npm run typecheck  # TypeScript
+npm run serve      # preview the production build at http://localhost:3000/docs/
 ```
 
-This runs `npm run build` and then `npm run api:build`. The script expects
-`../client` next to this repository, or a `CLIENT_DIR` environment variable
-pointing at a client checkout. Set `DOXYGEN_BIN` if `doxygen` is not on `PATH`.
-In CI the client repository is checked out into `client/` and `CLIENT_DIR` is
-set by the workflow.
+## C++ API reference
 
-For a full local preview, including the API:
+The client reference is generated from `open-mt2/client` with Doxygen and
+served at `/client/api/`. The Docusaurus route `src/pages/client/api/index.tsx`
+is a placeholder so local builds have no broken links; the production workflow
+replaces it with the generated reference.
+
+```bash
+npm run build:site   # npm run build + npm run api:build
+```
+
+`tools/build-api.sh` expects the client checkout at `../client` (or a
+`CLIENT_DIR` path) and `doxygen` on `PATH` (or `DOXYGEN_BIN`). Output goes to
+`build/client/api/` and is not committed. The Doxygen theme lives in
+`tools/doxygen/` (`docusaurus.css`, `header.html`, `mainpage.md`); `header.html`
+injects the shared header/footer markup and forces the dark palette.
+
+For a full local preview including the API:
 
 ```bash
 npm run preview
 ```
 
-Open <http://localhost:3000/docs/client/> and use the **C++ API** sidebar entry.
-The dev server (`npm start`) does not serve the post-build API.
+## Theme structure
 
-## Preview a production build
+| Path | Purpose |
+| --- | --- |
+| `src/css/custom.css` | Design tokens (29) and all shared component styles: header, footer, docs shell, markdown, roadmap, blog, homepage |
+| `src/config/navigation.ts` | Single source for header, footer, docs sidebar and blog links |
+| `src/components/SiteHeader`, `SiteFooter` | Shared header (mobile Menu disclosure, Projects dropdown) and footer |
+| `src/components/DocNav`, `DocShell` | Cross-instance documentation sidebar and the responsive 3/2/1-column docs shell |
+| `src/components/QuickstartPanel` | Homepage Docker quickstart tabs (Linux/Windows, ARIA tabs, exact upstream commands) |
+| `src/components/Roadmap` + `src/data/roadmap.ts` | Roadmap summary and rows; upstream milestones and statuses |
+| `src/theme/Navbar`, `Footer` | Docusaurus swizzles rendering the shared header/footer |
+| `src/theme/DocRoot/Layout`, `DocItem/Layout` | Docs shell + article/TOC columns |
+| `src/theme/BlogLayout` | Blog index, archive, tags and post pages on the same shell |
+| `src/theme/DocBreadcrumbs`, `PaginatorNavLink` | Doop breadcrumb trail and pager cards |
+| `src/pages/index.tsx` | Homepage: hero, quickstart, project cards |
+| `src/pages/client/api/index.tsx` | Placeholder route replaced by the Doxygen output |
+| `static/fonts/` | Self-hosted Geist, Source Serif 4, JetBrains Mono (latin woff2) + `fonts.css` |
+| `static/img/hero-gate.webp` | Hero artwork (Doop design asset); logo SVGs are the upstream marks |
 
-```bash
-npm run serve
-```
+Swizzles follow the Doop responsive rules: header collapses at 720px, docs
+layout is 3 columns above 1100px, 2 columns with a collapsible "On this page"
+disclosure at 721–1100px, and 1 column with collapsible documentation
+navigation and contents at ≤720px. Tables and code blocks scroll inside their
+own containers.
+
+The design is dark-only (`colorMode.disableSwitch`); there is no light theme.
 
 ## Deploy to GitHub Pages
 
-The site is configured for the project Pages URL:
+The site is configured for a project Pages URL:
 
 ```text
 https://open-mt2.github.io/docs/
 ```
 
-Pushes to `main` deploy automatically through
-`.github/workflows/deploy.yml`.
+Pushes to `main` deploy through `.github/workflows/deploy.yml` (checkout client,
+install Doxygen, `npm ci`, `npm run build`, `tools/build-api.sh`, upload `build`).
 
-One-time setup in the GitHub repository:
-
-1. Open **Settings → Pages**.
-2. Under **Build and deployment**, set **Source** to **GitHub Actions**.
-3. Push to `main` or run the workflow manually from the **Actions** tab.
-
-To use a custom domain instead, add a `static/CNAME` file with the domain, then
-change `url` to the domain and `baseUrl` to `/` in `docusaurus.config.ts`.
+When this repository is published under a different name or custom domain,
+update `url`, `baseUrl`, `organizationName` and `projectName` in
+`docusaurus.config.ts` (and add `static/CNAME` for a custom domain). One-time
+setup: **Settings → Pages → Source: GitHub Actions**.
 
 ## Content layout
 
-| Path                           | Purpose                                      |
-| ------------------------------ | -------------------------------------------- |
-| `docs/`                        | Main documentation                           |
-| `projects/*/docs/`             | Separate documentation instance per project  |
-| `projects/*/sidebars.ts`       | Sidebar configuration for each project       |
-| `blog/`                        | News and project updates                     |
-| `src/css/custom.css`           | Global theme and color tokens                |
-| `src/pages/`                   | Homepage and client API placeholder          |
-| `tools/build-api.sh`           | Generates the client C++ API into `build/`   |
-| `tools/doxygen/`               | Doxygen config, theme and API landing page   |
-| `static/img/logo.svg`          | Full logo used on the homepage               |
-| `static/img/favicon.svg`       | Ring mark used in the navbar and browser tab |
-| `static/img/logo-wordmark.svg` | Alternative wordmark asset                   |
+| Path | Purpose |
+| --- | --- |
+| `docs/` | Main documentation (guide) |
+| `projects/*/docs/` | Separate documentation instance per project |
+| `projects/*/sidebars.ts` | Sidebar configuration for each project |
+| `blog/` | News and project updates |
+| `tools/build-api.sh` | Generates the client C++ API into `build/` |
+| `tools/doxygen/` | Doxygen config, theme and API landing page |
 
-Add new documentation pages under `docs/` and use `_category_.json` files to
-label and order folders in the sidebar. Projects live in their own documentation
-instances under `projects/<project>/`; register each one in the `plugins` array
-in `docusaurus.config.ts` and add it to the Projects menu.
+Add documentation pages under `docs/` (or `projects/<project>/docs/`) — they
+inherit the shared template automatically. New documentation instances are
+registered in the `plugins` array of `docusaurus.config.ts`, added to
+`src/config/navigation.ts` (header, footer, docs sidebar), and given a label in
+`PROJECT_LABELS`.
 
 ## Keeping content current
 
 The client pages mirror the current devkit commands and the shipped compose
 stack. When a devkit or client change alters a build command, a build option, a
-workflow or the packaging layout, update
-`projects/client/docs/building.mdx` and
+workflow or the packaging layout, update `projects/client/docs/building.mdx` and
 `projects/client/docs/architecture.md` in the same change window. Link to the
-devkit readme rather than copying detailed task state, so this site does not
-become a second, stale source of truth.
+devkit readme rather than copying detailed task state.
 
-Validate content before pushing:
+Validate before pushing:
 
 ```bash
 npm run build      # onBrokenLinks is set to "throw"

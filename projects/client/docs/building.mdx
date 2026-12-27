@@ -1,0 +1,364 @@
+---
+title: Building
+sidebar_position: 3
+---
+
+# Building
+
+The client is assembled from three consolidated repositories (`neoeter`,
+`neoeter-python` and `client`) by the
+[devkit](https://github.com/open-mt2/devkit). The devkit provides the
+toolchain, the build scripts and the vendored tree geometry cache. The
+recommended path is the published Docker image; a native toolchain is
+documented under [Manual installation](#manual-installation).
+
+## Docker
+
+The devkit image is published to GHCR on every release tag, so you no longer
+need to build it. The image contains the toolchain, the sources and
+`treecache/`; it does not contain the proprietary `bin/` assets, the pack
+archives or `dist/`.
+
+### Requirements
+
+- Docker Engine 20.10+ with BuildKit, or Docker Desktop
+- No other host packages are required
+- On macOS and Windows, Docker Desktop provides the Linux engine. The published
+  image is `linux/amd64`, so Apple Silicon runs it through emulation
+- The commands below use POSIX shell syntax (`$PWD`, `$(id -u)`). On Windows,
+  use the [Docker Compose](#docker-compose) stack or run them from WSL2
+
+### Pull the image
+
+```bash
+docker pull ghcr.io/open-mt2/devkit:latest
+```
+
+`docker run` pulls the image automatically. Pin a release tag such as
+`ghcr.io/open-mt2/devkit:v0.1.6` for reproducible builds; `latest` follows the
+newest release.
+
+### Build the Linux client
+
+```bash
+mkdir -p build dist
+docker run --rm \
+  --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$PWD/build:/workspace/build" \
+  -v "$PWD/dist:/workspace/dist" \
+  ghcr.io/open-mt2/devkit:latest build
+```
+
+The `build` command runs `build.sh`, compiles the client and assembles `dist/`.
+The image already contains `src/`, so only the output directories need to be
+mounted. To compile a local checkout instead, add
+`-v "$PWD/src:/workspace/src"`; the workspace must contain `src/neoeter`,
+`src/neoeter-python` and `src/client` (see
+[Prepare the sources](#prepare-the-sources)).
+
+Options are passed through to `build.sh`:
+
+| Option                     | Purpose                                                            |
+| -------------------------- | ------------------------------------------------------------------ |
+| `--clean`                  | Rebuild from scratch (removes `build/` and `dist/`)                |
+| `--neoeter-prefix <PATH>`  | Build against an installed Neoeter package instead of `src/neoeter` |
+| `--skip-pack`              | Skip re-zipping `bin/pack/*` (faster iteration)                    |
+| `-b, --build-type <TYPE>`  | `Release` (default), `Debug`, `RelWithDebInfo`                     |
+| `-j, --jobs <N>`           | Parallel build jobs                                                |
+
+`dist/` contains `openmt2`, the bundled runtime (`runtime/` with
+`libzip.so.4` and `libpython2.7.so.1.0`), the CPython 2.7 standard library
+(`lib/`), the asset directories, `treecache/` and `pack/*.zip`. Run it with:
+
+```bash
+cd dist && ./openmt2
+```
+
+### Build the Windows client
+
+The same image cross-compiles the x86_64 client with MinGW-w64:
+
+```bash
+mkdir -p build dist-windows
+docker run --rm \
+  --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$PWD/build:/workspace/build" \
+  -e OPENMT2_DIST_DIR=/workspace/dist-windows \
+  -v "$PWD/dist-windows:/workspace/dist-windows" \
+  ghcr.io/open-mt2/devkit:latest windows
+```
+
+The Windows package mirrors the Linux one and adds `openmt2.exe` and the
+runtime DLLs (`python27.dll`, `msvcr90.dll`, `libstdc++-6.dll`,
+`libgcc_s_seh-1.dll`). SDL2 is linked statically. Keep the DLLs next to the
+executable when copying `dist-windows/` to a Windows machine.
+
+The `windows` command accepts `--clean`, `--skip-pack` and `-j, --jobs <N>`,
+and writes to `$OPENMT2_DIST_DIR` (default `/workspace/dist`).
+
+To build both targets side by side, run the two commands above: the Linux
+build writes `dist/` and the Windows build writes `dist-windows/`. The trees
+should differ only by the executable, the platform runtime libraries and the
+platform extension modules.
+
+### Fetch the client assets
+
+The published image is source-only: it is built with `WITH_BIN=0` and has no
+`bin/` tree. The client still compiles without assets, but `dist/` will be
+missing `BGM/`, `lib/`, `mark/`, `miles/`, `pack/`, `screenshot/` and
+`upload/`.
+
+Provide the assets in one of these ways:
+
+- Mount an existing checkout:
+
+  ```bash
+  mkdir -p bin build dist
+  docker run --rm \
+    --user "$(id -u):$(id -g)" -e HOME=/tmp \
+    -v "$PWD/bin:/workspace/bin" \
+    -v "$PWD/build:/workspace/build" \
+    -v "$PWD/dist:/workspace/dist" \
+    ghcr.io/open-mt2/devkit:latest build
+  ```
+
+- Fetch them into `bin/` with the `fetch` command:
+
+  ```bash
+  docker run --rm -it \
+    -e BIN_ARCHIVE_URL="https://example.com/bin.tar.gz" \
+    -v "$PWD/bin:/workspace/bin" \
+    ghcr.io/open-mt2/devkit:latest fetch
+  ```
+
+`fetch` refreshes the sources and then runs `scripts/fetch-bin.sh`. It accepts
+`BIN_LOCAL_SOURCE`, `BIN_ARCHIVE_URL`, `BIN_REPO_URL`, `BIN_REF`,
+`BIN_GIT_USERNAME`/`BIN_GIT_TOKEN` (or `GITEA_USER`/`GITEA_TOKEN`) for the
+old-metin2 Gitea, and `BIN_REQUIRED=1` to fail instead of warning when no
+assets are found.
+
+The source half accepts `--ref REPO=REF` (repeatable; `REPO` is `client`,
+`neoeter` or `neoeter-python`) and `--write-lock FILE`, which records the
+resolved commit hashes:
+
+```bash
+docker run --rm -v "$PWD/src:/workspace/src" \
+  ghcr.io/open-mt2/devkit:latest fetch \
+  --ref client=v0.1.6 --ref neoeter=v0.1.6 \
+  --write-lock src/sources.lock
+```
+
+Refs can be branches, tags or full commit hashes. The same pins can be set
+with `SRC_REF_CLIENT`, `SRC_REF_NEOETER` and `SRC_REF_NEOETER_PYTHON`;
+`SRC_REF` remains the default for every repository.
+
+### Repack the assets
+
+`pack` rebuilds `dist/pack/<name>.zip` from the unpacked directories in
+`bin/pack` without running a full build. With no names it regenerates every
+archive listed in `bin/pack/Index`; with names it replaces only those archives.
+Names are matched case-insensitively, and an entry that is not in `Index` is an
+error.
+
+```bash
+docker run --rm \
+  -v "$PWD/bin/pack:/workspace/bin/pack" \
+  -v "$PWD/dist:/workspace/dist" \
+  ghcr.io/open-mt2/devkit:latest pack ETC
+```
+
+### Interactive shell
+
+```bash
+mkdir -p build dist
+docker run --rm -it \
+  --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$PWD/build:/workspace/build" \
+  -v "$PWD/dist:/workspace/dist" \
+  ghcr.io/open-mt2/devkit:latest shell
+```
+
+The image's sources and `treecache/` are available under `/workspace`. Add
+`-v "$PWD/src:/workspace/src"` to edit a local checkout inside the shell.
+
+### Docker Compose
+
+The homepage quickstart uses the compose file from this site:
+
+```bash
+curl -o docker-compose.yml https://open-mt2.github.io/docs/install/docker-compose.yml
+docker compose up -d
+docker compose --profile build run --rm client fetch
+docker compose --profile build run --rm client build
+docker compose --profile build run --rm client windows
+```
+
+The stack starts MySQL (`mysql`) and the game services. The `client` service is
+behind the `build` profile, so `docker compose up -d` does not start it. Its
+build output is written to `./client`, which compose mounts as
+`/workspace/dist`; `./src`, `./bin` and `./build` are mounted as well. The
+compose file pulls `ghcr.io/open-mt2/devkit:latest`; set `MYSQL_PASSWORD` (and
+optionally `MYSQL_EXTERNAL_PORT`) in the environment or a `.env` file as
+needed.
+
+### Rebuild the image (optional)
+
+Only devkit maintainers need this. The client image is a thin layer over the
+toolchain base `ghcr.io/open-mt2/devkit-base:bookworm`, which is built and
+published manually:
+
+```bash
+git clone https://github.com/open-mt2/devkit.git
+cd devkit
+docker build -f dockerfile.base -t ghcr.io/open-mt2/devkit-base:bookworm .
+docker build -f dockerfile -t openmt2/devkit .
+```
+
+The base package is private. Building it locally as shown above avoids the
+pull; otherwise log in to GHCR with a token that has `read:packages` first.
+Build arguments for `dockerfile`:
+
+| Argument              | Default                                 | Purpose                                |
+| --------------------- | --------------------------------------- | -------------------------------------- |
+| `DEVKIT_BASE`         | `ghcr.io/open-mt2/devkit-base:bookworm` | Toolchain base image                   |
+| `SRC_ORG` / `SRC_REF` | `open-mt2` / `main`                     | Source organization and branch         |
+| `WITH_BIN`            | `1`                                     | Fetch the `bin/` assets into the image |
+| `BIN_REF`             | `master`                                | Branch used for `bin/`                 |
+| `BIN_REPO_URL`        | old-metin2 Gitea                        | Alternative asset repository           |
+| `BIN_ARCHIVE_URL`     | empty                                   | Optional asset archive                 |
+| `BIN_REQUIRED`        | `0`                                     | Fail when no assets can be fetched     |
+| `SRC_CACHE_BUST`      | `0`                                     | Invalidate the source layer            |
+
+For a code-only image, set `--build-arg WITH_BIN=0`. The tree geometry cache is
+vendored, so there is no SpeedTree, Wine or `BAKE_TREES` stage.
+
+## Manual installation
+
+Docker is the supported path because it pins the exact compiler and library
+versions. The manual path mirrors the image: install the same packages, build
+Python 2.7, prepare the workspace, then run the devkit scripts.
+
+### System packages
+
+On Debian or Ubuntu, install the toolchain:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y \
+  build-essential cmake ninja-build pkg-config git curl \
+  ca-certificates openssh-client xz-utils unzip \
+  zlib1g-dev libbz2-dev libreadline-dev libsqlite3-dev libffi-dev \
+  liblzo2-dev libjpeg-dev libsdl2-dev libfreetype-dev libgl-dev \
+  libegl-dev libglu1-mesa-dev libzip-dev libdevil-dev libasound2-dev \
+  python3 zip p7zip-full
+```
+
+For the Windows cross-build, add:
+
+```bash
+sudo apt-get install -y gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 msitools
+```
+
+`dockerfile.base` is the canonical list. Other distributions need the
+equivalent development packages.
+
+### Build Python 2.7
+
+```bash
+curl -fsSLO https://www.python.org/ftp/python/2.7.18/Python-2.7.18.tgz
+tar xf Python-2.7.18.tgz
+cd Python-2.7.18
+./configure --prefix=/usr/local --enable-shared --enable-unicode=ucs4 --with-ensurepip=no
+make -j"$(nproc)"
+sudo make altinstall
+echo /usr/local/lib | sudo tee /etc/ld.so.conf.d/python2.7.conf
+sudo ldconfig
+python2.7 --version
+```
+
+### Prepare the sources
+
+```bash
+git clone https://github.com/open-mt2/devkit.git
+cd devkit
+./scripts/fetch-sources.sh .
+```
+
+`fetch-sources.sh` clones `neoeter`, `neoeter-python` and `client` into `src/`.
+The Docker image also copies the top-level CMake files from `docker/root/`; do
+the same for a native build:
+
+```bash
+cp docker/root/CMakeLists.txt .
+mkdir -p cmake
+cp docker/root/cmake/Platform.cmake cmake/
+```
+
+### Fetch the assets
+
+```bash
+./scripts/fetch-bin.sh .
+```
+
+`fetch-bin.sh` uses an existing `bin/`, `BIN_LOCAL_SOURCE`,
+`BIN_ARCHIVE_URL` or a sparse clone of the old-metin2 Gitea repository. The
+same environment variables as the Docker `fetch` command apply.
+
+### Compile the Linux client
+
+```bash
+./scripts/build.sh --skip-pack
+```
+
+`scripts/build.sh` configures CMake, builds the client and assembles `dist/`
+next to the devkit checkout. Use `--clean` for a clean build, `-j N` to control
+parallelism and `--build-type Debug` for a debug build. Omit `--skip-pack` to
+regenerate the `pack/*.zip` archives.
+
+### Cross-build the Windows client
+
+Build the Windows dependency prefix and the Python runtime once:
+
+```bash
+sudo ./scripts/build-windows-deps.sh --prefix /opt/openmt2/win64
+sudo ./scripts/fetch-windows-python.sh --prefix /opt/openmt2/win64
+```
+
+Then run the cross-build:
+
+```bash
+./scripts/build-windows.sh
+```
+
+Set `OPENMT2_WIN64_DEPS_PREFIX` if you installed the prefix somewhere other
+than `/opt/openmt2/win64`, and `OPENMT2_DIST_DIR` to write to a different
+directory (for example `dist-windows`).
+
+### Tree geometry cache
+
+`treecache/` is vendored in the devkit and copied into `dist/treecache/` by the
+build scripts. Regenerating it is only needed when adding or editing trees and
+requires [speedtreebkr](https://github.com/open-mt2/speedtreebkr); see
+[`treecache/README.md`](https://github.com/open-mt2/devkit/blob/main/treecache/README.md).
+
+## Standalone client build
+
+The `client` repository also builds on its own, without the devkit scripts:
+
+```bash
+cmake -S . -B build -G Ninja
+cmake --build build --parallel
+```
+
+With no options this downloads the latest Neoeter release and fetches
+`neoeter-python` from source. Set `NEOETER_VERSION` to pin a release,
+`CLIENT_DOWNLOAD_NEOETER=OFF` to build Neoeter from source, or
+`CLIENT_STANDALONE=OFF` when a parent project provides the engine. The build
+writes `build/openmt2`; it does not assemble `dist/` or fetch the game assets.
+See the [client readme](https://github.com/open-mt2/client#readme) for the full
+option list.
+
+## Related links
+
+- [Devkit readme](https://github.com/open-mt2/devkit#readme)
+- [Tree geometry cache](https://github.com/open-mt2/devkit/blob/main/treecache/README.md)

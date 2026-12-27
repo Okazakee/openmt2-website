@@ -6,8 +6,10 @@ import type { PrismTheme } from "prism-react-renderer";
 
 // GitHub Pages project site: https://open-mt2.github.io/docs/
 // If you attach a custom domain, change `url` to the domain and `baseUrl` to "/".
-const siteUrl = "https://open-mt2.github.io";
-const baseUrl = "/docs/";
+// Defaults match the upstream project site; override via env for a different host
+// (for example the Cloudflare Pages preview).
+const siteUrl = process.env.SITE_URL || "https://open-mt2.github.io";
+const baseUrl = process.env.BASE_URL || "/docs/";
 
 // Syntax palette derived from the charcoal mountain dusk tokens.
 const openmt2CodeTheme: PrismTheme = {

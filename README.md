@@ -91,13 +91,15 @@ The site is configured for a project Pages URL:
 https://open-mt2.github.io/docs/
 ```
 
-Pushes to `main` deploy through `.github/workflows/deploy.yml` (checkout client,
-install Doxygen, `npm ci`, `npm run build`, `tools/build-api.sh`, upload `build`).
+`.github/workflows/ci.yml` runs on every push and pull request: `npm ci`,
+`npm run typecheck`, `npm run build`, `tools/build-api.sh` (Doxygen), then
+verifies the output and uploads the site artifact. It does not deploy to GitHub
+Pages (Pages is not enabled for this repository).
 
 When this repository is published under a different name or custom domain,
-update `url`, `baseUrl`, `organizationName` and `projectName` in
-`docusaurus.config.ts` (and add `static/CNAME` for a custom domain). One-time
-setup: **Settings → Pages → Source: GitHub Actions**.
+set `url`/`baseUrl` via the `SITE_URL`/`BASE_URL` environment variables (or the
+`SITE_URL` repository variable), or change the defaults in
+`docusaurus.config.ts`, and add `static/CNAME` for a custom domain.
 
 ## Cloudflare Pages
 
@@ -109,7 +111,10 @@ tools/build-cf-dist.sh        # -> ../cf-dist: build under /docs/ + root redirec
 npx wrangler pages deploy ../cf-dist --project-name=openmt2-website --branch=main
 ```
 
-The site is then served at `https://openmt2-website.pages.dev/docs/`.
+The site is served at `https://openmt2-website.pages.dev/docs/`. On pushes to
+`main`, the `deploy-cloudflare` job in `.github/workflows/ci.yml` repeats this
+deploy using the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository
+secrets when they are set.
 
 ## Content layout
 

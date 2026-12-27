@@ -99,6 +99,18 @@ update `url`, `baseUrl`, `organizationName` and `projectName` in
 `docusaurus.config.ts` (and add `static/CNAME` for a custom domain). One-time
 setup: **Settings → Pages → Source: GitHub Actions**.
 
+## Cloudflare Pages
+
+The same build can be uploaded to Cloudflare Pages (or any static host):
+
+```bash
+npm run build
+tools/build-cf-dist.sh        # -> ../cf-dist: build under /docs/ + root redirect
+npx wrangler pages deploy ../cf-dist --project-name=openmt2-website --branch=main
+```
+
+The site is then served at `https://openmt2-website.pages.dev/docs/`.
+
 ## Content layout
 
 | Path | Purpose |
